@@ -4,8 +4,8 @@ using System.Runtime.CompilerServices;
 using System.Text;
 
 /// <summary>
-/// Storage that holds to the contract: every condition is applied, and a leased blob is changed
-/// only under its lease.
+/// Storage that holds to the contract: every condition is applied, and one it does not know is
+/// refused.
 /// </summary>
 internal sealed class InMemoryStorageClient(Func<DateTimeOffset> clock) : ICloudStorageClient {
 
@@ -16,15 +16,11 @@ internal sealed class InMemoryStorageClient(Func<DateTimeOffset> clock) : ICloud
 		public Dictionary<string, string> Tags = [];
 		public int Version;
 		public DateTimeOffset Modified;
-		public string? LeaseId;
-		public TimeSpan LeaseDuration;
-		public DateTimeOffset LeaseEnds;
 		public string Etag => $"\"0x{this.Version}\"";
 	}
 
 	private readonly Dictionary<string, SortedDictionary<string, Stored>> _containers = [];
 	private int _version;
-	private int _leases;
 
 	public string AccountName => "memory";
 
@@ -80,7 +76,7 @@ internal sealed class InMemoryStorageClient(Func<DateTimeOffset> clock) : ICloud
 	private string Upload(string containerId, string blobId, byte[] content, UploadBlobOptions options) {
 		var container = this.Container(containerId);
 		container.TryGetValue(blobId, out var blob);
-		this.Check(blob, options.RequestConditions, change: true);
+		Check(blob, options.RequestConditions);
 		if (blob is null) {
 			container[blobId] = blob = new();
 		}
@@ -101,7 +97,7 @@ internal sealed class InMemoryStorageClient(Func<DateTimeOffset> clock) : ICloud
 	public async Task DownloadStreamAsync(string containerId, string blobId, Stream destination,
 		DownloadBlobOptions? options = null, CancellationToken token = default) {
 		var blob = this.Blob(containerId, blobId);
-		this.Check(blob, options?.RequestConditions, change: false);
+		Check(blob, options?.RequestConditions);
 		await destination.WriteAsync(blob.Content, token);
 		options?.ProgressHandler?.Report(blob.Content.Length);
 	}
@@ -113,19 +109,19 @@ internal sealed class InMemoryStorageClient(Func<DateTimeOffset> clock) : ICloud
 	}
 
 	public async Task<string?> SetMetaDataAsync(string containerId, string blobId, IDictionary<string, string> metadata,
-		RequestBlobConditions? conditions = null, CancellationToken token = default) {
+		BlobConditions? conditions = null, CancellationToken token = default) {
 		await Task.Yield();
 		var blob = this.Blob(containerId, blobId);
-		this.Check(blob, conditions, change: true);
+		Check(blob, conditions);
 		blob.Metadata = new(metadata);
 		return this.Changed(blob);
 	}
 
 	public async Task SetTagsAsync(string containerId, string blobId, IDictionary<string, string> tags,
-		RequestBlobConditions? conditions = null, CancellationToken token = default) {
+		BlobConditions? conditions = null, CancellationToken token = default) {
 		await Task.Yield();
 		var blob = this.Blob(containerId, blobId);
-		this.Check(blob, conditions, change: true);
+		Check(blob, conditions);
 		blob.Tags = new(tags);
 	}
 
@@ -134,12 +130,12 @@ internal sealed class InMemoryStorageClient(Func<DateTimeOffset> clock) : ICloud
 		return this._containers.TryGetValue(containerId, out var container) && container.ContainsKey(blobId);
 	}
 
-	public async Task DeleteBlobAsync(string containerId, string blobId, RequestBlobConditions? conditions = null,
+	public async Task DeleteBlobAsync(string containerId, string blobId, BlobConditions? conditions = null,
 		CancellationToken token = default) {
 		await Task.Yield();
 		var container = this.Container(containerId);
 		if (container.TryGetValue(blobId, out var blob)) {
-			this.Check(blob, conditions, change: true);
+			Check(blob, conditions);
 			container.Remove(blobId);
 		}
 	}
@@ -149,51 +145,6 @@ internal sealed class InMemoryStorageClient(Func<DateTimeOffset> clock) : ICloud
 		await foreach (var blob in this.ListBlobsAsync(containerId, prefix, token)) {
 			await this.DeleteBlobAsync(containerId, blob.BlobId, null, token);
 		}
-	}
-
-	public async Task<LeaseInfo> AcquireLeaseAsync(string containerId, string blobId, TimeSpan duration,
-		BlobConditions? conditions = null, CancellationToken token = default) {
-		await Task.Yield();
-		var blob = this.Blob(containerId, blobId);
-		if (this.IsLeased(blob)) {
-			throw new StorageRefusedException(409, "LeaseAlreadyPresent");
-		}
-		CheckState(blob, conditions);
-		blob.LeaseId = $"lease-{++this._leases}";
-		blob.LeaseDuration = duration;
-		this.StartLease(blob);
-		return Info(blob, blob.LeaseId, null);
-	}
-
-	public async Task<LeaseInfo> RenewLeaseAsync(string containerId, string blobId, string leaseId,
-		BlobConditions? conditions = null, CancellationToken token = default) {
-		await Task.Yield();
-		var blob = this.HeldBy(containerId, blobId, leaseId);
-		CheckState(blob, conditions);
-		this.StartLease(blob);
-		return Info(blob, leaseId, null);
-	}
-
-	public async Task<LeaseInfo> ReleaseLeaseAsync(string containerId, string blobId, string leaseId,
-		CancellationToken token = default) {
-		await Task.Yield();
-		var blob = this.HeldBy(containerId, blobId, leaseId);
-		blob.LeaseId = null;
-		return Info(blob, leaseId, null);
-	}
-
-	public async Task<LeaseInfo> BreakLeaseAsync(string containerId, string blobId, TimeSpan? breakPeriod = null,
-		BlobConditions? conditions = null, CancellationToken token = default) {
-		await Task.Yield();
-		var blob = this.Blob(containerId, blobId);
-		CheckState(blob, conditions);
-		if (blob.LeaseId is null) {
-			throw new StorageRefusedException(409, "LeaseNotPresentWithLeaseOperation");
-		}
-		if (breakPeriod is { } period && clock() + period < blob.LeaseEnds) {
-			blob.LeaseEnds = clock() + period;
-		}
-		return Info(blob, "", Math.Max(0, (int)(blob.LeaseEnds - clock()).TotalSeconds));
 	}
 
 	private SortedDictionary<string, Stored> Container(string containerId)
@@ -206,42 +157,12 @@ internal sealed class InMemoryStorageClient(Func<DateTimeOffset> clock) : ICloud
 			? blob
 			: throw new StorageRefusedException(404, "BlobNotFound");
 
-	private Stored HeldBy(string containerId, string blobId, string leaseId) {
-		var blob = this.Blob(containerId, blobId);
-		return blob.LeaseId == leaseId
-			? blob
-			: throw new StorageRefusedException(409, "LeaseIdMismatchWithLeaseOperation");
-	}
-
-	private void StartLease(Stored blob)
-		=> blob.LeaseEnds = blob.LeaseDuration == Timeout.InfiniteTimeSpan
-			? DateTimeOffset.MaxValue
-			: clock() + blob.LeaseDuration;
-
-	private bool IsLeased(Stored blob) => blob.LeaseId is not null && blob.LeaseEnds > clock();
-
-	private void Check(Stored? blob, RequestBlobConditions? conditions, bool change) {
-		CheckState(blob, conditions);
-		var leased = blob is not null && this.IsLeased(blob);
-		if (conditions?.LeaseId is { } leaseId) {
-			if (!leased) {
-				throw new StorageRefusedException(412, "LeaseNotPresentWithBlobOperation");
-			}
-			if (blob!.LeaseId != leaseId) {
-				throw new StorageRefusedException(412, "LeaseIdMismatchWithBlobOperation");
-			}
-		} else if (leased && change) {
-			throw new StorageRefusedException(412, "LeaseIdMissing");
-		}
-		if (conditions?.TagConditions is { } condition
-			&& !(blob?.Tags.Any(t => $"\"{t.Key}\" = '{t.Value}'" == condition) ?? false)) {
-			throw new StorageRefusedException(412, "ConditionNotMet");
-		}
-	}
-
-	private static void CheckState(Stored? blob, BlobConditions? conditions) {
+	private static void Check(Stored? blob, BlobConditions? conditions) {
 		if (conditions is null) {
 			return;
+		}
+		if (conditions.GetType() != typeof(BlobConditions)) {
+			throw new NotSupportedException($"{conditions.GetType().Name} is not supported.");
 		}
 		if (conditions.IfNoneMatch == "*" && blob is not null) {
 			throw new StorageRefusedException(409, "BlobAlreadyExists");
@@ -259,7 +180,5 @@ internal sealed class InMemoryStorageClient(Func<DateTimeOffset> clock) : ICloud
 		blob.Modified = clock();
 		return $"v{blob.Version}";
 	}
-
-	private static LeaseInfo Info(Stored blob, string leaseId, int? time) => new(leaseId, time, blob.Modified, blob.Etag);
 
 }

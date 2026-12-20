@@ -22,11 +22,7 @@ public sealed class BlobOperationsNeedABlobTests {
 		["set tags"] = c => c.SetTagsAsync(Values),
 		["exists"] = c => c.ExistsAsync(),
 		["delete"] = c => c.DeleteBlobAsync(),
-		["delete with conditions"] = c => c.DeleteBlobAsync(new RequestBlobConditions()),
-		["acquire lease"] = c => c.AcquireLeaseAsync(TimeSpan.FromSeconds(15)),
-		["renew lease"] = c => c.RenewLeaseAsync(),
-		["release lease"] = c => c.ReleaseLeaseAsync(),
-		["break lease"] = c => c.BreakLeaseAsync(),
+		["delete with conditions"] = c => c.DeleteBlobAsync(new BlobConditions()),
 	};
 
 	public static TheoryData<string> Names => [.. Operations.Keys];
@@ -37,7 +33,6 @@ public sealed class BlobOperationsNeedABlobTests {
 	public void Every_blob_operation_is_covered() {
 		// A new operation has to be added to the list above
 		var methods = typeof(StorageBlobExtensions).GetMethods()
-			.Concat(typeof(StorageLeaseExtensions).GetMethods())
 			.Count(m => m.IsStatic && m.IsPublic);
 
 		Operations.Should().HaveCount(methods);
@@ -69,7 +64,7 @@ public sealed class BlobOperationsNeedABlobTests {
 	[MemberData(nameof(Names))]
 	public async Task In_a_deleted_container_it_is_refused_also_for_a_blob_taken_before(string name) {
 		var container = this._client.UseContainer("invoices");
-		var blob = container.WithBlob("a.pdf").WithLease("lease-1");
+		var blob = container.WithBlob("a.pdf");
 		await container.DeleteContainerAsync();
 		this._client.ClearReceivedCalls();
 

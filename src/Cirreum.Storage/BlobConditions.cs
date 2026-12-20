@@ -3,6 +3,10 @@
 /// <summary>
 /// Conditions that must hold for an operation on a blob to go ahead.
 /// </summary>
+/// <remarks>
+/// The ETag conditions are the ones to rely on. The provider throws <see cref="NotSupportedException"/>
+/// for a condition it cannot apply.
+/// </remarks>
 public record BlobConditions {
 
 	/// <summary>

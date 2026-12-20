@@ -27,7 +27,7 @@ public sealed record UploadBlobOptions {
 	/// <summary>
 	/// The conditions for the upload.
 	/// </summary>
-	public RequestBlobConditions? RequestConditions { get; set; }
+	public BlobConditions? RequestConditions { get; set; }
 
 	/// <summary>
 	/// Receives the total number of bytes uploaded so far.

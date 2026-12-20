@@ -7,11 +7,11 @@
 /// <para>
 /// This is the contract that a storage provider implements. An application works with a container
 /// or a blob through <see cref="CloudStorageExtensions.UseContainer"/>, which adds the simpler
-/// overloads, keeps track of leases and checks arguments.
+/// overloads and checks arguments.
 /// </para>
 /// <para>
 /// A provider applies every condition it is given, and throws <see cref="NotSupportedException"/>
-/// for one it cannot apply. It never ignores it. A failure of the service is thrown as the
+/// for one it cannot apply, including a type of conditions it does not know. It never ignores one. A failure of the service is thrown as the
 /// exception type of the provider.
 /// </para>
 /// </remarks>
@@ -179,7 +179,7 @@ public interface ICloudStorageClient {
 		string containerId,
 		string blobId,
 		IDictionary<string, string> metadata,
-		RequestBlobConditions? conditions = null,
+		BlobConditions? conditions = null,
 		CancellationToken token = default);
 
 	/// <summary>
@@ -194,7 +194,7 @@ public interface ICloudStorageClient {
 		string containerId,
 		string blobId,
 		IDictionary<string, string> tags,
-		RequestBlobConditions? conditions = null,
+		BlobConditions? conditions = null,
 		CancellationToken token = default);
 
 	/// <summary>
@@ -213,12 +213,12 @@ public interface ICloudStorageClient {
 	/// </summary>
 	/// <param name="containerId">The id of the container.</param>
 	/// <param name="blobId">The id of the blob.</param>
-	/// <param name="conditions">The conditions for the deletion. A leased blob can only be deleted with the id of its lease.</param>
+	/// <param name="conditions">The conditions for the deletion.</param>
 	/// <param name="token">The token to cancel the operation with.</param>
 	Task DeleteBlobAsync(
 		string containerId,
 		string blobId,
-		RequestBlobConditions? conditions = null,
+		BlobConditions? conditions = null,
 		CancellationToken token = default);
 
 	/// <summary>
@@ -233,71 +233,6 @@ public interface ICloudStorageClient {
 	Task DeleteBlobsAsync(
 		string containerId,
 		string prefix,
-		CancellationToken token = default);
-
-	/// <summary>
-	/// Acquires a lease on a blob, where the provider supports leases.
-	/// </summary>
-	/// <param name="containerId">The id of the container.</param>
-	/// <param name="blobId">The id of the blob, which must exist.</param>
-	/// <param name="duration">How long the lease lasts, or <see cref="Timeout.InfiniteTimeSpan"/> for one that does not expire.</param>
-	/// <param name="conditions">The conditions for acquiring the lease.</param>
-	/// <param name="token">The token to cancel the operation with.</param>
-	/// <returns>The <see cref="LeaseInfo"/>.</returns>
-	Task<LeaseInfo> AcquireLeaseAsync(
-		string containerId,
-		string blobId,
-		TimeSpan duration,
-		BlobConditions? conditions = null,
-		CancellationToken token = default);
-
-	/// <summary>
-	/// Renews a lease, for the duration it was acquired with.
-	/// </summary>
-	/// <param name="containerId">The id of the container.</param>
-	/// <param name="blobId">The id of the blob.</param>
-	/// <param name="leaseId">The id of the lease to renew.</param>
-	/// <param name="conditions">The conditions for renewing the lease.</param>
-	/// <param name="token">The token to cancel the operation with.</param>
-	/// <returns>The <see cref="LeaseInfo"/>.</returns>
-	Task<LeaseInfo> RenewLeaseAsync(
-		string containerId,
-		string blobId,
-		string leaseId,
-		BlobConditions? conditions = null,
-		CancellationToken token = default);
-
-	/// <summary>
-	/// Releases a lease, so that others can acquire one at once.
-	/// </summary>
-	/// <param name="containerId">The id of the container.</param>
-	/// <param name="blobId">The id of the blob.</param>
-	/// <param name="leaseId">The id of the lease to release.</param>
-	/// <param name="token">The token to cancel the operation with.</param>
-	/// <returns>The <see cref="LeaseInfo"/>.</returns>
-	Task<LeaseInfo> ReleaseLeaseAsync(
-		string containerId,
-		string blobId,
-		string leaseId,
-		CancellationToken token = default);
-
-	/// <summary>
-	/// Ends the lease on a blob, whoever holds it.
-	/// </summary>
-	/// <param name="containerId">The id of the container.</param>
-	/// <param name="blobId">The id of the blob.</param>
-	/// <param name="breakPeriod">
-	/// How long the lease continues before it ends. <see cref="TimeSpan.Zero"/> ends it at once, and
-	/// <see langword="null"/> lets the time that remains run out.
-	/// </param>
-	/// <param name="conditions">The conditions for breaking the lease.</param>
-	/// <param name="token">The token to cancel the operation with.</param>
-	/// <returns>The <see cref="LeaseInfo"/>, with the seconds that remain.</returns>
-	Task<LeaseInfo> BreakLeaseAsync(
-		string containerId,
-		string blobId,
-		TimeSpan? breakPeriod = null,
-		BlobConditions? conditions = null,
 		CancellationToken token = default);
 
 }

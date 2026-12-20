@@ -1,27 +1,24 @@
 ﻿namespace Cirreum.Storage;
 
 /// <summary>
-/// Algorithm for generating a checksum to be used for verifying REST contents on a transfer.
+/// The algorithm for the checksum that verifies the content of a transfer.
 /// </summary>
 public enum StorageChecksumAlgorithm {
+
 	/// <summary>
-	/// Recommended. Allow the library to choose an algorithm. Different library versions may
-	/// make different choices.
+	/// The provider uses the algorithm that suits it. Recommended, and the choice for code that
+	/// runs on any provider.
 	/// </summary>
 	Auto = 0,
 
 	/// <summary>
-	/// No selected algorithm. Do not calculate or request checksums.
+	/// The transfer asks for no checksum.
 	/// </summary>
 	None = 1,
 
 	/// <summary>
-	/// Standard MD5 hash algorithm.
+	/// MD5.
 	/// </summary>
-	MD5 = 2,
+	MD5 = 2
 
-	/// <summary>
-	/// Azure Storage custom 64 bit CRC.
-	/// </summary>
-	StorageCrc64 = 3,
 }

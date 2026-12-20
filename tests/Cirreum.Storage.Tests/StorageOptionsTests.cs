@@ -52,20 +52,15 @@ public sealed class StorageOptionsTests {
 	}
 
 	[Fact]
-	public void Request_conditions_include_those_every_operation_has() {
+	public void Conditions_compare_by_value() {
 		var now = DateTimeOffset.UtcNow;
-		RequestBlobConditions Conditions() => new() {
-			IfMatch = "a",
-			IfNoneMatch = "b",
-			IfModifiedSince = now,
-			IfUnmodifiedSince = now,
-			LeaseId = "c",
-			TagConditions = "d"
-		};
+		BlobConditions Conditions() => new() { IfMatch = "a", IfNoneMatch = "b", IfModifiedSince = now, IfUnmodifiedSince = now };
 
-		Conditions().Should().BeAssignableTo<BlobConditions>().And.Be(Conditions());
-		Conditions().Should().NotBe(Conditions() with { LeaseId = null });
+		Conditions().Should().Be(Conditions());
 		Conditions().Should().NotBe(Conditions() with { IfMatch = null });
+		Conditions().Should().NotBe(Conditions() with { IfNoneMatch = null });
+		Conditions().Should().NotBe(Conditions() with { IfModifiedSince = null });
+		Conditions().Should().NotBe(Conditions() with { IfUnmodifiedSince = null });
 	}
 
 }

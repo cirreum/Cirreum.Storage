@@ -3,10 +3,6 @@
 /// <summary>
 /// Operations on a blob.
 /// </summary>
-/// <remarks>
-/// Operations that change the blob are made under the lease the context holds, if any, unless the
-/// conditions of the caller name another one.
-/// </remarks>
 public static class StorageBlobExtensions {
 
 	/// <summary>
@@ -61,7 +57,7 @@ public static class StorageBlobExtensions {
 		ArgumentException.ThrowIfNullOrWhiteSpace(sourceFilePath);
 		ArgumentNullException.ThrowIfNull(options);
 		var blobId = context.EnsureBlob();
-		return context.Storage.UploadFileAsync(context.ContainerId, blobId, sourceFilePath, UnderLease(context, options), token);
+		return context.Storage.UploadFileAsync(context.ContainerId, blobId, sourceFilePath, options, token);
 	}
 
 	/// <summary>
@@ -97,7 +93,7 @@ public static class StorageBlobExtensions {
 		ArgumentNullException.ThrowIfNull(content);
 		ArgumentNullException.ThrowIfNull(options);
 		var blobId = context.EnsureBlob();
-		return context.Storage.UploadContentAsync(context.ContainerId, blobId, content, UnderLease(context, options), token);
+		return context.Storage.UploadContentAsync(context.ContainerId, blobId, content, options, token);
 	}
 
 	/// <summary>
@@ -133,7 +129,7 @@ public static class StorageBlobExtensions {
 		ArgumentNullException.ThrowIfNull(stream);
 		ArgumentNullException.ThrowIfNull(options);
 		var blobId = context.EnsureBlob();
-		return context.Storage.UploadStreamAsync(context.ContainerId, blobId, stream, UnderLease(context, options), token);
+		return context.Storage.UploadStreamAsync(context.ContainerId, blobId, stream, options, token);
 	}
 
 	/// <summary>
@@ -194,11 +190,11 @@ public static class StorageBlobExtensions {
 	/// </remarks>
 	public static Task<string?> SetMetaDataAsync(this CloudStorageContext context,
 		IDictionary<string, string> metadata,
-		RequestBlobConditions? conditions = null,
+		BlobConditions? conditions = null,
 		CancellationToken token = default) {
 		ArgumentNullException.ThrowIfNull(metadata);
 		var blobId = context.EnsureBlob();
-		return context.Storage.SetMetaDataAsync(context.ContainerId, blobId, metadata, context.UnderLease(conditions), token);
+		return context.Storage.SetMetaDataAsync(context.ContainerId, blobId, metadata, conditions, token);
 	}
 
 	/// <summary>
@@ -210,11 +206,11 @@ public static class StorageBlobExtensions {
 	/// <param name="token">The token to cancel the operation with.</param>
 	public static Task SetTagsAsync(this CloudStorageContext context,
 		IDictionary<string, string> tags,
-		RequestBlobConditions? conditions = null,
+		BlobConditions? conditions = null,
 		CancellationToken token = default) {
 		ArgumentNullException.ThrowIfNull(tags);
 		var blobId = context.EnsureBlob();
-		return context.Storage.SetTagsAsync(context.ContainerId, blobId, tags, context.UnderLease(conditions), token);
+		return context.Storage.SetTagsAsync(context.ContainerId, blobId, tags, conditions, token);
 	}
 
 	/// <summary>
@@ -252,27 +248,21 @@ public static class StorageBlobExtensions {
 	/// container can still be used, also for a new blob with the same id.
 	/// </remarks>
 	public static Task DeleteBlobAsync(this CloudStorageContext context,
-		RequestBlobConditions conditions,
+		BlobConditions conditions,
 		CancellationToken token = default) {
 		ArgumentNullException.ThrowIfNull(conditions);
 		return DeleteBlobCoreAsync(context, conditions, token);
 	}
 
 	private static async Task DeleteBlobCoreAsync(CloudStorageContext context,
-		RequestBlobConditions? conditions,
+		BlobConditions? conditions,
 		CancellationToken token) {
 		var blobId = context.EnsureBlob();
-		await context.Storage.DeleteBlobAsync(context.ContainerId, blobId, context.UnderLease(conditions), token);
+		await context.Storage.DeleteBlobAsync(context.ContainerId, blobId, conditions, token);
 		context.OnBlobDeleted();
 	}
 
 	private static UploadBlobOptions Simple(bool overwrite)
 		=> new() { RequestConditions = overwrite ? null : new() { IfNoneMatch = "*" } };
-
-	// The options of the caller are left as they were
-	private static UploadBlobOptions UnderLease(CloudStorageContext context, UploadBlobOptions options)
-		=> context.LeaseId is null
-			? options
-			: options with { RequestConditions = context.UnderLease(options.RequestConditions) };
 
 }

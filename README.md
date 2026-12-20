@@ -74,27 +74,6 @@ await blob.UploadContentAsync(changed, new UploadBlobOptions {
 });
 ```
 
-## Leases
-
-A lease gives one holder the right to change a blob. A context remembers the lease it acquired, and makes its changes under
-it:
-
-```csharp
-await blob.AcquireLeaseAsync(TimeSpan.FromSeconds(60));
-await blob.UploadContentAsync("only the holder can do this", overwrite: true);
-await blob.RenewLeaseAsync();
-await blob.ReleaseLeaseAsync();
-```
-
-- The blob must exist, and the provider sets the limits for the duration. Azure accepts 15 to 60 seconds, or
-  `Timeout.InfiniteTimeSpan`.
-- Anyone can still read a leased blob. The lease is not sent with a download.
-- When a lease has expired, the changes of its holder are refused rather than made without protection. Acquire a new one to
-  go on.
-- To continue under a lease in another process, pass its id on and use `container.WithBlob(id).WithLease(leaseId)`.
-- `BreakLeaseAsync` ends the lease of someone else.
-- A lease id in your own `RequestBlobConditions` is used instead of the one the context holds.
-
 ## Deleting
 
 ```csharp
@@ -110,29 +89,22 @@ await container.DeleteContainerAsync();
 
 ## Working with more than one cloud
 
-Not every provider offers everything in this API. Code that should run on any of them does best with what they share:
+This package contains what every cloud can do. What only one of them has comes with the package of that provider, as more
+methods on the same contexts. Code that only references this package therefore runs on any provider.
 
-- **Verification:** leave `ChecksumAlgorithm` on `Auto`, and the provider uses the algorithm that suits it. The others are
-  not available everywhere.
+- **Verification:** leave `ChecksumAlgorithm` on `Auto`, and the provider uses the algorithm that suits it.
 - **Changing a blob safely:** use `overwrite: false` for a new blob, and the ETag for an existing one.
-
-  ```csharp
-  await blob.UploadContentAsync(changed, new UploadBlobOptions {
-  	RequestConditions = new() { IfMatch = etag }
-  });
-  ```
-
 - **Letting only one worker do a job:** use a lease that does not depend on the storage, such as the ones in
-  `Cirreum.Coordination`. Azure has blob leases, but Amazon S3 does not.
+  `Cirreum.Coordination`.
 
-Leases, tag conditions and conditions on dates are for applications that know their provider supports them. Where it does
-not, the operation throws `NotSupportedException` rather than going ahead without the protection.
+Conditions on dates are not available for every operation on every provider. Where one is not, the operation throws
+`NotSupportedException` rather than going ahead without it.
 
 ## Errors
 
 - `ArgumentException`: an id, a path, a prefix or another argument is missing or blank.
-- `InvalidOperationException`: the context has no blob, holds no lease, or stands for something it deleted.
-- `NotSupportedException`: the provider does not support what was asked for, such as a tag condition.
+- `InvalidOperationException`: the context has no blob, or stands for something it deleted.
+- `NotSupportedException`: the provider cannot apply a condition or option it was given.
 - Failures of the service are thrown as the exception type of the provider. For Azure that is `RequestFailedException`.
 
 ## Using the client of the provider
@@ -150,6 +122,9 @@ await storage.UsingClientAsync<BlobServiceClient>(async client => {
 Implement `ICloudStorageClient`. There is one method for each operation: the simple overloads above are built on them.
 
 - Apply every condition you are given, and throw `NotSupportedException` for one you cannot apply. Never ignore it.
+- That includes a type derived from `BlobConditions` that you do not know: it carries the conditions of another provider.
+- Offer what only your provider has as extension methods on `CloudStorageContext`. Its `Storage` property is the client to
+  check for. Leave out what another provider has too: that belongs in this package.
 - Let the failures of the service through.
 - Do not close a stream you are given.
 

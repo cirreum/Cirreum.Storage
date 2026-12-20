@@ -43,7 +43,7 @@ public sealed class StorageBlobExtensionsTests {
 	public async Task Without_overwrite_the_blob_must_not_exist(string source) {
 		await this.Upload(source, this.Blob, overwrite: false);
 
-		this.SentOptions(source).RequestConditions.Should().Be(new RequestBlobConditions { IfNoneMatch = "*" });
+		this.SentOptions(source).RequestConditions.Should().Be(new BlobConditions { IfNoneMatch = "*" });
 	}
 
 	[Theory]
@@ -54,27 +54,6 @@ public sealed class StorageBlobExtensionsTests {
 		await this.Upload(source, this.Blob, overwrite: true);
 
 		this.SentOptions(source).Should().Be(new UploadBlobOptions());
-	}
-
-	[Theory]
-	[InlineData(File)]
-	[InlineData(Content)]
-	[InlineData(Streamed)]
-	public async Task Without_overwrite_under_a_lease_both_conditions_are_sent(string source) {
-		await this.Upload(source, this.Blob.WithLease("lease-1"), overwrite: false);
-
-		this.SentOptions(source).RequestConditions.Should()
-			.Be(new RequestBlobConditions { IfNoneMatch = "*", LeaseId = "lease-1" });
-	}
-
-	[Theory]
-	[InlineData(File)]
-	[InlineData(Content)]
-	[InlineData(Streamed)]
-	public async Task With_overwrite_under_a_lease_the_lease_is_sent(string source) {
-		await this.Upload(source, this.Blob.WithLease("lease-1"), overwrite: true);
-
-		this.SentOptions(source).RequestConditions.Should().Be(new RequestBlobConditions { LeaseId = "lease-1" });
 	}
 
 	[Theory]
@@ -142,7 +121,7 @@ public sealed class StorageBlobExtensionsTests {
 		ContentType = "application/pdf",
 		Metadata = this._values,
 		Tags = new Dictionary<string, string> { ["year"] = "2026" },
-		RequestConditions = new() { IfMatch = "\"0x1\"", TagConditions = "\"year\" = '2026'" },
+		RequestConditions = new() { IfMatch = "\"0x1\"" },
 		ProgressHandler = new Progress<long>(),
 		TransferOptions = new() { InitialTransferSize = 3L << 30, MaximumTransferSize = 8, MaximumConcurrency = 2 },
 		TransferValidation = new() { ChecksumAlgorithm = StorageChecksumAlgorithm.MD5 }
@@ -160,51 +139,12 @@ public sealed class StorageBlobExtensionsTests {
 	[InlineData(File)]
 	[InlineData(Content)]
 	[InlineData(Streamed)]
-	public async Task Without_a_lease_the_options_are_sent_as_they_are(string source) {
+	public async Task The_options_are_sent_as_they_are(string source) {
 		var options = this.AllOptions();
 
 		await this.Upload(source, this.Blob, options);
 
 		this.SentOptions(source).Should().BeSameAs(options);
-	}
-
-	[Theory]
-	[InlineData(File)]
-	[InlineData(Content)]
-	[InlineData(Streamed)]
-	public async Task Under_a_lease_only_the_lease_is_added(string source) {
-		var options = this.AllOptions();
-
-		await this.Upload(source, this.Blob.WithLease("lease-1"), options);
-
-		var expected = options with { RequestConditions = options.RequestConditions! with { LeaseId = "lease-1" } };
-		this.SentOptions(source).Should().Be(expected);
-	}
-
-	[Theory]
-	[InlineData(File)]
-	[InlineData(Content)]
-	[InlineData(Streamed)]
-	public async Task The_options_of_the_caller_do_not_change(string source) {
-		var options = this.AllOptions();
-		var before = options with { RequestConditions = options.RequestConditions! with { } };
-
-		await this.Upload(source, this.Blob.WithLease("lease-1"), options);
-
-		options.Should().Be(before);
-		options.RequestConditions!.LeaseId.Should().BeNull();
-	}
-
-	[Theory]
-	[InlineData(File)]
-	[InlineData(Content)]
-	[InlineData(Streamed)]
-	public async Task The_lease_the_caller_names_wins(string source) {
-		var options = new UploadBlobOptions { RequestConditions = new() { LeaseId = "other" } };
-
-		await this.Upload(source, this.Blob.WithLease("lease-1"), options);
-
-		this.SentOptions(source).RequestConditions!.LeaseId.Should().Be("other");
 	}
 
 	// ---------------------------------------------------------------------
@@ -230,14 +170,6 @@ public sealed class StorageBlobExtensionsTests {
 		await this._client.Received(1).DownloadStreamAsync("invoices", "a.pdf", destination, options, this._token);
 	}
 
-	[Fact]
-	public async Task A_download_does_not_send_the_lease() {
-		// Anyone can read a leased blob, and a read under a lease that has ended would fail
-		await this.Blob.WithLease("lease-1").DownloadStreamAsync(Stream.Null);
-
-		this.Sent("DownloadStreamAsync")[3].Should().BeNull();
-	}
-
 	// ---------------------------------------------------------------------
 	// Metadata, tags, exists, delete
 	// ---------------------------------------------------------------------
@@ -260,7 +192,7 @@ public sealed class StorageBlobExtensionsTests {
 
 	[Fact]
 	public async Task SetMetaData_passes_everything_and_returns_the_version() {
-		var conditions = new RequestBlobConditions { IfMatch = "\"0x1\"" };
+		var conditions = new BlobConditions { IfMatch = "\"0x1\"" };
 		this._client.SetMetaDataAsync("invoices", "a.pdf", this._values, conditions, this._token).Returns("v2");
 
 		(await this.Blob.SetMetaDataAsync(this._values, conditions, this._token)).Should().Be("v2");
@@ -268,7 +200,7 @@ public sealed class StorageBlobExtensionsTests {
 
 	[Fact]
 	public async Task SetTags_passes_everything() {
-		var conditions = new RequestBlobConditions { IfMatch = "\"0x1\"" };
+		var conditions = new BlobConditions { IfMatch = "\"0x1\"" };
 
 		await this.Blob.SetTagsAsync(this._values, conditions, this._token);
 
@@ -276,7 +208,7 @@ public sealed class StorageBlobExtensionsTests {
 	}
 
 	[Fact]
-	public async Task Changes_without_conditions_or_lease_send_none() {
+	public async Task Changes_without_conditions_send_none() {
 		await this.Blob.SetMetaDataAsync(this._values);
 		await this.Blob.SetTagsAsync(this._values);
 		await this.Blob.DeleteBlobAsync();
@@ -287,38 +219,8 @@ public sealed class StorageBlobExtensionsTests {
 	}
 
 	[Fact]
-	public async Task Changes_are_made_under_the_lease() {
-		var blob = this.Blob.WithLease("lease-1");
-		var lease = new RequestBlobConditions { LeaseId = "lease-1" };
-
-		await blob.SetMetaDataAsync(this._values);
-		await blob.SetTagsAsync(this._values);
-		await blob.DeleteBlobAsync();
-
-		this.Sent("SetMetaDataAsync")[3].Should().Be(lease);
-		this.Sent("SetTagsAsync")[3].Should().Be(lease);
-		this.Sent("DeleteBlobAsync")[2].Should().Be(lease);
-	}
-
-	[Fact]
-	public async Task The_lease_is_added_to_the_conditions_of_a_change_without_changing_them() {
-		var blob = this.Blob.WithLease("lease-1");
-		var conditions = new RequestBlobConditions { IfMatch = "\"0x1\"", TagConditions = "t" };
-		var expected = new RequestBlobConditions { IfMatch = "\"0x1\"", TagConditions = "t", LeaseId = "lease-1" };
-
-		await blob.SetMetaDataAsync(this._values, conditions);
-		await blob.SetTagsAsync(this._values, conditions);
-		await blob.DeleteBlobAsync(conditions);
-
-		this.Sent("SetMetaDataAsync")[3].Should().Be(expected);
-		this.Sent("SetTagsAsync")[3].Should().Be(expected);
-		this.Sent("DeleteBlobAsync")[2].Should().Be(expected);
-		conditions.LeaseId.Should().BeNull();
-	}
-
-	[Fact]
 	public async Task DeleteBlob_passes_the_token_with_and_without_conditions() {
-		var conditions = new RequestBlobConditions { IfMatch = "\"0x1\"" };
+		var conditions = new BlobConditions { IfMatch = "\"0x1\"" };
 
 		await this.Blob.DeleteBlobAsync(this._token);
 		await this.Blob.DeleteBlobAsync(conditions, this._token);
@@ -340,25 +242,23 @@ public sealed class StorageBlobExtensionsTests {
 	}
 
 	[Fact]
-	public async Task A_blob_that_could_not_be_deleted_can_still_be_used_and_keeps_its_lease() {
+	public async Task A_blob_that_could_not_be_deleted_can_still_be_used() {
 		this._client.DeleteBlobAsync(default!, default!, default, default)
 			.ReturnsForAnyArgs(Task.FromException(new IOException("busy")));
-		var blob = this.Blob.WithLease("lease-1");
+		var blob = this.Blob;
 
 		var act = () => blob.DeleteBlobAsync();
 
 		await act.Should().ThrowAsync<IOException>();
-		blob.LeaseId.Should().Be("lease-1");
 		await blob.ExistsAsync();
 	}
 
 	[Fact]
-	public async Task A_deleted_blob_holds_no_lease_and_still_knows_its_id() {
-		var blob = this.Blob.WithLease("lease-1");
+	public async Task A_deleted_blob_still_knows_its_id() {
+		var blob = this.Blob;
 
 		await blob.DeleteBlobAsync();
 
-		blob.LeaseId.Should().BeNull();
 		blob.BlobId.Should().Be("a.pdf");
 	}
 
@@ -379,7 +279,7 @@ public sealed class StorageBlobExtensionsTests {
 		await Refused("destination", () => this.Blob.DownloadStreamAsync(null!));
 		await Refused("metadata", () => this.Blob.SetMetaDataAsync(null!));
 		await Refused("tags", () => this.Blob.SetTagsAsync(null!));
-		await Refused("conditions", () => this.Blob.DeleteBlobAsync((RequestBlobConditions)null!));
+		await Refused("conditions", () => this.Blob.DeleteBlobAsync((BlobConditions)null!));
 		this._client.ReceivedCalls().Should().BeEmpty();
 
 		static async Task Refused(string parameter, Func<Task> act)

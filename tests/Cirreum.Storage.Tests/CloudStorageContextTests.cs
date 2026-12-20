@@ -13,7 +13,7 @@ public sealed class CloudStorageContextTests {
 
 		container.ContainerId.Should().Be("invoices");
 		container.BlobId.Should().BeNull();
-		container.LeaseId.Should().BeNull();
+		container.Storage.Should().BeSameAs(this._client);
 		this._client.ReceivedCalls().Should().BeEmpty();
 	}
 
@@ -75,6 +75,7 @@ public sealed class CloudStorageContextTests {
 
 		second.BlobId.Should().Be("b.pdf");
 		second.ContainerId.Should().Be("invoices");
+		second.Storage.Should().BeSameAs(this._client);
 		first.BlobId.Should().Be("a.pdf");
 	}
 
@@ -87,43 +88,6 @@ public sealed class CloudStorageContextTests {
 		await Parallel.ForEachAsync(ids, async (id, token) => await container.WithBlob(id).ExistsAsync(token));
 
 		this._client.ReceivedCalls().Select(c => (string)c.GetArguments()[1]!).Should().BeEquivalentTo(ids);
-	}
-
-	[Fact]
-	public void WithLease_returns_a_new_context_that_holds_the_lease() {
-		var blob = this._client.UseContainer("invoices").WithBlob("a.pdf");
-
-		var leased = blob.WithLease("lease-1");
-
-		leased.LeaseId.Should().Be("lease-1");
-		leased.BlobId.Should().Be("a.pdf");
-		leased.ContainerId.Should().Be("invoices");
-		blob.LeaseId.Should().BeNull();
-		this._client.ReceivedCalls().Should().BeEmpty();
-	}
-
-	[Theory]
-	[InlineData(null)]
-	[InlineData("")]
-	[InlineData("  ")]
-	public void A_lease_id_is_required(string? leaseId) {
-		var act = () => this._client.UseContainer("invoices").WithBlob("a.pdf").WithLease(leaseId!);
-
-		act.Should().Throw<ArgumentException>().WithParameterName("leaseId");
-	}
-
-	[Fact]
-	public void A_container_cannot_hold_a_lease() {
-		var act = () => this._client.UseContainer("invoices").WithLease("lease-1");
-
-		act.Should().Throw<InvalidOperationException>().WithMessage("*No blob was chosen*invoices*");
-	}
-
-	[Fact]
-	public void The_next_blob_does_not_take_the_lease_along() {
-		var leased = this._client.UseContainer("invoices").WithBlob("a.pdf").WithLease("lease-1");
-
-		leased.WithBlob("b.pdf").LeaseId.Should().BeNull();
 	}
 
 }

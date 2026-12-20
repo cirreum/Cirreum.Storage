@@ -17,8 +17,8 @@ guides linked at the bottom of each entry.
 - `ListBlobsAsync` lists the blobs in a container, with their size, content type, last change and ETag.
 - `DownloadStreamAsync` downloads a blob to a stream.
 - `UploadBlobOptions.ContentType`.
-- `CloudStorageContext.LeaseId`, and `WithLease` to continue under a lease that was acquired elsewhere.
-- `DeleteBlobAsync` accepts conditions. A leased blob can only be deleted with the id of its lease.
+- `CloudStorageContext.Storage` is public, so that a provider can offer what only that provider has.
+- `DeleteBlobAsync` accepts conditions.
 - `CreateIfNotExistsAsync` and `DeleteContainerAsync` accept a `CancellationToken`.
 
 ### Changed
@@ -26,9 +26,6 @@ guides linked at the bottom of each entry.
 - Targets `net11.0`.
 - `WithBlob` returns a new context, so one container context works for any number of blobs. It used to change the context, and
   throw for a second blob.
-- A context remembers the lease it acquires. Uploads, changes to metadata and tags, and the deletion of the blob are made
-  under it.
-- `ICloudStorageClient.RenewLeaseAsync` and `ReleaseLeaseAsync` take the id of the lease.
 - `ICloudStorageClient` has one method for each kind of upload. The overloads with `overwrite` are extensions on it.
 - The conditions of `SetMetaDataAsync` and `SetTagsAsync` are optional.
 - `UploadBlobOptions`, `DownloadBlobOptions`, `TransferValidationOptions` and the conditions are records.
@@ -36,11 +33,14 @@ guides linked at the bottom of each entry.
 
 ### Removed
 
+- Blob leases: `AcquireLeaseAsync`, `RenewLeaseAsync`, `ReleaseLeaseAsync`, `BreakLeaseAsync` and `LeaseInfo`. Not every
+  provider has them. They could not be renewed or released before, because the id of the lease was not passed on.
+- `RequestBlobConditions`, with its `LeaseId` and `TagConditions`. Every operation takes `BlobConditions`.
+- `StorageChecksumAlgorithm.StorageCrc64`, which only Azure has. Use `Auto`.
 - `TransferOptions.InitialTransferLength` and `MaximumTransferLength`. Use `InitialTransferSize` and `MaximumTransferSize`.
 
 ### Fixed
 
-- A lease could not be renewed or released, because its id was not passed on.
 - `DeleteBlobsAsync` with a blank prefix deleted every blob in the container. It now throws an `ArgumentException`.
 - After a blob was deleted, its container could not be used for another one.
 - A file uploaded with metadata and `overwrite: false` is sent as one request, so a failure cannot leave the blob without its

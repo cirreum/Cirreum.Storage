@@ -8,7 +8,7 @@ public sealed record DownloadBlobOptions {
 	/// <summary>
 	/// The conditions for the download.
 	/// </summary>
-	public RequestBlobConditions? RequestConditions { get; set; }
+	public BlobConditions? RequestConditions { get; set; }
 
 	/// <summary>
 	/// Receives the total number of bytes downloaded so far.
