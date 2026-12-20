@@ -1,42 +1,46 @@
 ﻿namespace Cirreum.Storage;
-using Metadata = IDictionary<string, string>;
-using Tags = IDictionary<string, string>;
 
-public sealed class UploadBlobOptions {
+/// <summary>
+/// Options for uploading a blob.
+/// </summary>
+/// <remarks>
+/// The upload replaces an existing blob, unless <see cref="RequestConditions"/> prevent it.
+/// </remarks>
+public sealed record UploadBlobOptions {
 
 	/// <summary>
-	/// Optional custom metadata to set for this append blob.
+	/// The content type (MIME type) to store with the blob, such as <c>application/pdf</c>. It is
+	/// what a browser receives when it opens the blob.
 	/// </summary>
-	public Metadata? Metadata { get; set; }
+	public string? ContentType { get; set; }
 
 	/// <summary>
-	/// Options tags to set for this block blob.
+	/// The metadata to store with the blob.
 	/// </summary>
-	/// <remarks>
-	/// For Azure: https://learn.microsoft.com/en-us/azure/storage/blobs/storage-blob-upload#upload-with-index-tags
-	/// </remarks>
-	public Tags? Tags { get; set; }
+	public IDictionary<string, string>? Metadata { get; set; }
 
 	/// <summary>
-	/// Optional <see cref="RequestBlobConditions"/> to add
-	/// conditions on the upload of this Block Blob.
+	/// The tags to set on the blob, where the provider supports them.
+	/// </summary>
+	public IDictionary<string, string>? Tags { get; set; }
+
+	/// <summary>
+	/// The conditions for the upload.
 	/// </summary>
 	public RequestBlobConditions? RequestConditions { get; set; }
 
 	/// <summary>
-	/// Progress handler for tracking download progress.
+	/// Receives the total number of bytes uploaded so far.
 	/// </summary>
 	public IProgress<long>? ProgressHandler { get; set; }
 
 	/// <summary>
-	/// Transfer options for managing individual read requests.
+	/// How the upload is divided into requests.
 	/// </summary>
 	public TransferOptions TransferOptions { get; set; }
 
 	/// <summary>
-	/// Optional override settings for this client's <c>TransferValidation</c> settings.
-	/// This operation does not allow <c>TransferValidationOptions.AutoValidateChecksum</c>
-	/// to be set false.
+	/// How the content is verified. Uses the settings of the provider when not set.
 	/// </summary>
 	public TransferValidationOptions? TransferValidation { get; set; }
 

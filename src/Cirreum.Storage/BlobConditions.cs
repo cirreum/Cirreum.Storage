@@ -1,24 +1,28 @@
 ﻿namespace Cirreum.Storage;
 
-public class BlobConditions {
+/// <summary>
+/// Conditions that must hold for an operation on a blob to go ahead.
+/// </summary>
+public record BlobConditions {
 
 	/// <summary>
-	/// Optionally limit requests to resources that have only been modified since this point in time.
+	/// Only when the blob has been modified since this point in time.
 	/// </summary>
 	public DateTimeOffset? IfModifiedSince { get; set; }
 
 	/// <summary>
-	/// Optionally limit requests to resources that have remained unmodified.
+	/// Only when the blob has not been modified since this point in time.
 	/// </summary>
 	public DateTimeOffset? IfUnmodifiedSince { get; set; }
 
 	/// <summary>
-	/// Optionally limit requests to resources that have a matching ETag.
+	/// Only when the blob has this ETag.
 	/// </summary>
 	public string? IfMatch { get; set; }
 
 	/// <summary>
-	/// Optionally limit requests to resources that do not match the ETag.
+	/// Only when the blob does not have this ETag. Use <c>*</c> for an operation that must not
+	/// find a blob at all.
 	/// </summary>
 	public string? IfNoneMatch { get; set; }
 

@@ -3,213 +3,155 @@
 [![NuGet Version](https://img.shields.io/nuget/v/Cirreum.Storage.svg?style=flat-square)](https://www.nuget.org/packages/Cirreum.Storage/)
 [![NuGet Downloads](https://img.shields.io/nuget/dt/Cirreum.Storage.svg?style=flat-square)](https://www.nuget.org/packages/Cirreum.Storage/)
 [![GitHub Release](https://img.shields.io/github/v/release/cirreum/Cirreum.Storage?style=flat-square)](https://github.com/cirreum/Cirreum.Storage/releases)
+[![.NET](https://img.shields.io/badge/.NET-11.0-003D8F?style=flat-square)](https://dotnet.microsoft.com/)
 
-A comprehensive .NET abstraction library for cloud blob storage operations, providing a unified interface for multiple cloud storage providers such as Azure Blob Storage and Amazon S3.
+One way to work with cloud blob storage, whichever provider stores the blobs.
 
 ## Overview
 
-The Cirreum Storage Library contains abstractions and contracts for cloud storage systems without external dependencies. It offers a clean, fluent API that abstracts away provider-specific implementations while maintaining full feature compatibility with underlying storage services.
+This package contains the contract for a storage provider, `ICloudStorageClient`, and a fluent API on top of it. It has no
+dependencies. The client itself comes from a provider package.
 
-## Features
-
-- **Provider Agnostic**: Unified interface supporting multiple cloud storage providers
-- **Fluent API**: Intuitive, context-based method chaining for enhanced developer experience
-- **Comprehensive Operations**: Full support for blob lifecycle management including upload, download, metadata, and leasing
-- **Advanced Transfer Options**: Configurable parallel transfers, progress tracking, and validation
-- **Conditional Operations**: Support for ETags, modification timestamps, and custom conditions
-- **Lease Management**: Built-in support for blob leasing operations where supported by the provider
-- **Tagging Support**: Metadata and tag management for enhanced blob organization
-- **Zero Dependencies**: Clean abstractions without external library dependencies
-
-## Quick Start
-
-### Basic Usage
+## Quick start
 
 ```csharp
-// Initialize your cloud storage client (implementation-specific)
-ICloudStorageClient storageClient = new YourCloudStorageImplementation();
-
-// Create a container context
-var container = storageClient.UseContainer("my-container");
+var container = storage.UseContainer("invoices");
 await container.CreateIfNotExistsAsync();
 
-// Work with a specific blob
-var blob = container.WithBlob("my-file.txt");
+var blob = container.WithBlob("2026/1001.txt");
+await blob.UploadContentAsync("Hello, World!", overwrite: false);
+await blob.DownloadFileAsync("c:/temp/1001.txt");
 
-// Upload content
-await blob.UploadContentAsync("Hello, World!", overwrite: true);
-
-// Download to file
-await blob.DownloadFileAsync("./downloaded-file.txt");
-
-// Check if blob exists
-bool exists = await blob.ExistsAsync();
+await foreach (var found in container.ListBlobsAsync("2026/")) {
+	Console.WriteLine($"{found.BlobId}: {found.Size} bytes");
+}
 ```
 
-### Advanced Operations
+`UseContainer` and `WithBlob` make no request. A container context never changes, so keep it and use it for as many blobs as
+you like, also at the same time: `WithBlob` returns a new context for each of them.
+
+## Uploading
+
+A file, a string or a stream can be uploaded:
 
 ```csharp
-// Upload with metadata and progress tracking
-var uploadOptions = new UploadBlobOptions
-{
-    Metadata = new Dictionary<string, string> { ["Author"] = "John Doe" },
-    Tags = new Dictionary<string, string> { ["Environment"] = "Production" },
-    ProgressHandler = new Progress<long>(bytesTransferred => 
-        Console.WriteLine($"Uploaded {bytesTransferred} bytes")),
-    TransferOptions = new TransferOptions
-    {
-        MaximumConcurrency = 4,
-        MaximumTransferSize = 8 * 1024 * 1024 // 8MB chunks
-    }
-};
-
-await blob.UploadFileAsync("./large-file.zip", uploadOptions);
-
-// Conditional operations with ETags
-var conditions = new RequestBlobConditions
-{
-    IfMatch = "\"0x8D9A1B2C3D4E5F6\"",
-    LeaseId = "lease-id-here"
-};
-
-await blob.SetMetaDataAsync(metadata, conditions);
+await blob.UploadFileAsync("c:/temp/1001.pdf", overwrite: true);
+await blob.UploadContentAsync("text", overwrite: true);
+await blob.UploadStreamAsync(stream, overwrite: true);
 ```
 
-### Lease Management
+With `overwrite: false` the upload fails when the blob exists. An upload that replaces a blob also replaces its metadata.
+
+For everything else there are options:
 
 ```csharp
-// Acquire a lease for exclusive access
-var leaseInfo = await blob.AcquireLeaseAsync(TimeSpan.FromMinutes(1));
-Console.WriteLine($"Acquired lease: {leaseInfo.LeaseId}");
+await blob.UploadFileAsync("c:/temp/1001.pdf", new UploadBlobOptions {
+	ContentType = "application/pdf",
+	Metadata = new Dictionary<string, string> { ["author"] = "Ada" },
+	Tags = new Dictionary<string, string> { ["state"] = "final" },
+	ProgressHandler = new Progress<long>(bytes => Console.WriteLine($"{bytes} bytes uploaded")),
+	TransferOptions = new() { MaximumConcurrency = 4, MaximumTransferSize = 8 * 1024 * 1024 }
+});
+```
 
-// Perform operations with the lease
-var conditions = new BlobConditions { LeaseId = leaseInfo.LeaseId };
-await blob.UploadContentAsync("Updated content", overwrite: true);
+An upload with options replaces an existing blob, unless its conditions prevent it. `IfNoneMatch = "*"` is the same as
+`overwrite: false`.
 
-// Release the lease
+## Downloading
+
+```csharp
+await blob.DownloadFileAsync("c:/temp/1001.pdf");
+await blob.DownloadStreamAsync(response.Body);
+```
+
+## Conditions
+
+Conditions make an operation go ahead only when they hold. Use the ETag to be sure that nobody changed the blob in between:
+
+```csharp
+await blob.UploadContentAsync(changed, new UploadBlobOptions {
+	RequestConditions = new() { IfMatch = etag }
+});
+```
+
+## Leases
+
+A lease gives one holder the right to change a blob. A context remembers the lease it acquired, and makes its changes under
+it:
+
+```csharp
+await blob.AcquireLeaseAsync(TimeSpan.FromSeconds(60));
+await blob.UploadContentAsync("only the holder can do this", overwrite: true);
+await blob.RenewLeaseAsync();
 await blob.ReleaseLeaseAsync();
 ```
 
-## Core Components
+- The blob must exist, and the provider sets the limits for the duration. Azure accepts 15 to 60 seconds, or
+  `Timeout.InfiniteTimeSpan`.
+- Anyone can still read a leased blob. The lease is not sent with a download.
+- When a lease has expired, the changes of its holder are refused rather than made without protection. Acquire a new one to
+  go on.
+- To continue under a lease in another process, pass its id on and use `container.WithBlob(id).WithLease(leaseId)`.
+- `BreakLeaseAsync` ends the lease of someone else.
+- A lease id in your own `RequestBlobConditions` is used instead of the one the context holds.
 
-### ICloudStorageClient
-
-The main interface providing all cloud storage operations. Implementations should provide:
-
-- Container management (create, delete)
-- Blob upload/download operations
-- Metadata and tag management
-- Lease operations
-- Conditional request support
-
-### CloudStorageContext
-
-A fluent context object that encapsulates storage client, container, and optional blob information:
+## Deleting
 
 ```csharp
-public class CloudStorageContext
-{
-    public string ContainerId { get; }
-    public string? BlobId { get; }
-    public CloudStorageContext WithBlob(string blobId);
-}
+await blob.DeleteBlobAsync();
+await container.DeleteBlobsAsync("2025/");
+await container.DeleteContainerAsync();
 ```
 
-### Extension Methods
+- Deleting something that does not exist is not an error.
+- `DeleteBlobsAsync` requires a prefix, so that it cannot delete everything by accident.
+- A context cannot be used after its blob or container was deleted through it. The container can be used for other blobs, and
+  for a new one with the same id.
 
-The library provides rich extension methods organized by functionality:
+## Working with more than one cloud
 
-- **StorageBlobExtensions**: Core blob operations (upload, download, metadata)
-- **StorageContainerExtensions**: Container-level operations
-- **StorageLeaseExtensions**: Lease management operations
-- **CloudStorageExtensions**: Entry point extensions
+Not every provider offers everything in this API. Code that should run on any of them does best with what they share:
 
-## Configuration Options
+- **Verification:** leave `ChecksumAlgorithm` on `Auto`, and the provider uses the algorithm that suits it. The others are
+  not available everywhere.
+- **Changing a blob safely:** use `overwrite: false` for a new blob, and the ETag for an existing one.
 
-### Upload Options
+  ```csharp
+  await blob.UploadContentAsync(changed, new UploadBlobOptions {
+  	RequestConditions = new() { IfMatch = etag }
+  });
+  ```
+
+- **Letting only one worker do a job:** use a lease that does not depend on the storage, such as the ones in
+  `Cirreum.Coordination`. Azure has blob leases, but Amazon S3 does not.
+
+Leases, tag conditions and conditions on dates are for applications that know their provider supports them. Where it does
+not, the operation throws `NotSupportedException` rather than going ahead without the protection.
+
+## Errors
+
+- `ArgumentException`: an id, a path, a prefix or another argument is missing or blank.
+- `InvalidOperationException`: the context has no blob, holds no lease, or stands for something it deleted.
+- `NotSupportedException`: the provider does not support what was asked for, such as a tag condition.
+- Failures of the service are thrown as the exception type of the provider. For Azure that is `RequestFailedException`.
+
+## Using the client of the provider
+
+For what this API does not offer, use the client of the provider:
 
 ```csharp
-public class UploadBlobOptions
-{
-    public IDictionary<string, string>? Metadata { get; set; }
-    public IDictionary<string, string>? Tags { get; set; }
-    public RequestBlobConditions? RequestConditions { get; set; }
-    public IProgress<long>? ProgressHandler { get; set; }
-    public TransferOptions TransferOptions { get; set; }
-    public TransferValidationOptions? TransferValidation { get; set; }
-}
+await storage.UsingClientAsync<BlobServiceClient>(async client => {
+	await client.GetPropertiesAsync();
+});
 ```
 
-### Transfer Options
+## Writing a provider
 
-```csharp
-public struct TransferOptions
-{
-    public long? MaximumTransferSize { get; set; }
-    public int? MaximumConcurrency { get; set; }
-    public long? InitialTransferSize { get; set; }
-}
-```
+Implement `ICloudStorageClient`. There is one method for each operation: the simple overloads above are built on them.
 
-### Request Conditions
-
-```csharp
-public class RequestBlobConditions : BlobConditions
-{
-    public DateTimeOffset? IfModifiedSince { get; set; }
-    public DateTimeOffset? IfUnmodifiedSince { get; set; }
-    public string? IfMatch { get; set; }
-    public string? IfNoneMatch { get; set; }
-    public string? LeaseId { get; set; }
-    public string? TagConditions { get; set; }
-}
-```
-
-## Error Handling
-
-The library follows standard .NET exception patterns. Most operations may throw:
-
-- `InvalidOperationException`: When container or blob IDs are missing or objects have been deleted
-- `RequestFailedException`: Provider-specific failures (implementation-dependent)
-
-```csharp
-try
-{
-    await blob.UploadContentAsync("content", overwrite: false);
-}
-catch (InvalidOperationException ex)
-{
-    // Handle missing container/blob ID or deleted objects
-}
-catch (RequestFailedException ex)
-{
-    // Handle provider-specific errors
-}
-```
-
-## Implementation Guide
-
-To implement this library for a specific cloud provider:
-
-1. **Implement ICloudStorageClient**: Create a concrete implementation for your target cloud provider
-2. **Handle Provider Specifics**: Map provider-specific exceptions and features to the common interface
-3. **Support Optional Features**: Implement leasing, tagging, and other advanced features where supported
-4. **Configure Validation**: Set up appropriate transfer validation for your provider
-
-```csharp
-public class AzureBlobStorageClient : ICloudStorageClient
-{
-    public string AccountName => _blobServiceClient.AccountName;
-    
-    public async Task<string?> UploadFileAsync(string containerId, string blobId, 
-        string sourceFilePath, bool overwrite, CancellationToken token = default)
-    {
-        // Azure-specific implementation
-    }
-    
-    // ... implement other interface members
-}
-```
+- Apply every condition you are given, and throw `NotSupportedException` for one you cannot apply. Never ignore it.
+- Let the failures of the service through.
+- Do not close a stream you are given.
 
 ---
 

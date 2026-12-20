@@ -1,65 +1,64 @@
 ﻿namespace Cirreum.Storage;
 
+/// <summary>
+/// Operations on a container, and on the blobs in it.
+/// </summary>
 public static class StorageContainerExtensions {
 
 	/// <summary>
-	/// Create the storage container, if it doesn't already exist.
+	/// Creates the container, if it does not exist.
 	/// </summary>
-	/// <param name="context">The <see cref="CloudStorageContext"/>.</param>
-	/// <returns>An awaitable task.</returns>
-	public static async Task CreateIfNotExistsAsync(this CloudStorageContext context) {
-		context.EnsureContainerId();
-		await context.Storage.CreateIfNotExistsAsync(context.ContainerId);
+	/// <param name="context">The container.</param>
+	/// <param name="token">The token to cancel the operation with.</param>
+	public static Task CreateIfNotExistsAsync(this CloudStorageContext context, CancellationToken token = default) {
+		context.EnsureContainer();
+		return context.Storage.CreateIfNotExistsAsync(context.ContainerId, token);
 	}
 
 	/// <summary>
-	/// Deletes the current container and marks this instance as deleted.
+	/// Deletes the container and every blob in it, if it exists.
 	/// </summary>
-	/// <param name="context">The <see cref="CloudStorageContext"/>.</param>
-	/// <returns>An awaitable task.</returns>
-	/// <exception cref="InvalidOperationException">Thrown if this container has already been deleted.</exception>
+	/// <param name="context">The container.</param>
+	/// <param name="token">The token to cancel the operation with.</param>
 	/// <remarks>
-	/// After calling this method, any further operations on this context will throw an exception.
+	/// Further operations on this context, and on every context that came from it, throw an
+	/// <see cref="InvalidOperationException"/>.
 	/// </remarks>
-	public static async Task DeleteContainerAsync(this CloudStorageContext context) {
-		context.EnsureContainerId();
-		await context.Storage.DeleteContainerAsync(context.ContainerId);
+	public static async Task DeleteContainerAsync(this CloudStorageContext context, CancellationToken token = default) {
+		context.EnsureContainer();
+		await context.Storage.DeleteContainerAsync(context.ContainerId, token);
 		context.OnContainerDeleted();
 	}
 
 	/// <summary>
-	/// Deletes one or more blobs from cloud storage.
+	/// Lists the blobs in the container. Blobs are requested as they are read.
 	/// </summary>
-	/// <param name="context">The <see cref="CloudStorageContext"/>.</param>
-	/// <param name="prefix">Specifies a string that filters the blobs to be deleted, to include only those whose id begins with the specified value.</param>
-	/// <param name="token">The optional <see cref="CancellationToken"/>, to support cancellation.</param>
-	/// <returns>An awaitable Task</returns>
-	/// <remarks>
-	/// This also deletes any snapshots.
-	/// </remarks>
-	public static async Task DeleteBlobsAsync(this CloudStorageContext context,
-		string prefix,
+	/// <param name="context">The container.</param>
+	/// <param name="prefix">Lists only the blobs whose id begins with this value. Lists all of them when not given.</param>
+	/// <param name="token">The token to cancel the operation with.</param>
+	public static IAsyncEnumerable<StoredBlob> ListBlobsAsync(this CloudStorageContext context,
+		string? prefix = null,
 		CancellationToken token = default) {
-		context.EnsureContainerId();
-		await context.Storage.DeleteBlobsAsync(context.ContainerId, prefix, token);
+		context.EnsureContainer();
+		return context.Storage.ListBlobsAsync(context.ContainerId, prefix, token);
 	}
 
 	/// <summary>
-	/// Delete a blob from cloud storage.
+	/// Deletes every blob whose id begins with a prefix, including their snapshots.
 	/// </summary>
-	/// <param name="context">The <see cref="CloudStorageContext"/>.</param>
-	/// <param name="token">The optional <see cref="CancellationToken"/>, to support cancellation.</param>
-	/// <returns>An awaitable Task</returns>
-	/// <remarks>
-	/// <c>Important:</c> This also deletes any snapshots.
-	/// </remarks>
-	public static async Task DeleteBlobAsync(this CloudStorageContext context,
+	/// <param name="context">The container.</param>
+	/// <param name="prefix">The beginning of the id of the blobs to delete.</param>
+	/// <param name="token">The token to cancel the operation with.</param>
+	/// <exception cref="ArgumentException">
+	/// <paramref name="prefix"/> is missing or blank, which would delete every blob in the container.
+	/// Use <see cref="DeleteContainerAsync"/> for that.
+	/// </exception>
+	public static Task DeleteBlobsAsync(this CloudStorageContext context,
+		string prefix,
 		CancellationToken token = default) {
-		context.EnsureContainerId();
-		context.EnsureBlobId();
-		await context.Storage.DeleteBlobAsync(context.ContainerId, context.BlobId!, token);
-		context.OnBlobDeleted();
+		ArgumentException.ThrowIfNullOrWhiteSpace(prefix);
+		context.EnsureContainer();
+		return context.Storage.DeleteBlobsAsync(context.ContainerId, prefix, token);
 	}
-
 
 }

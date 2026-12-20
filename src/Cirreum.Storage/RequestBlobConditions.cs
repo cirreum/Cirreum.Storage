@@ -1,15 +1,17 @@
 ﻿namespace Cirreum.Storage;
 
-public sealed class RequestBlobConditions : BlobConditions {
+/// <summary>
+/// Conditions for an operation that reads or changes a blob, including the lease it is made under.
+/// </summary>
+public sealed record RequestBlobConditions : BlobConditions {
 
 	/// <summary>
-	/// Optionally limit requests to resources with an active lease
-	/// matching this Id.
+	/// The id of the active lease on the blob. A leased blob can only be changed with it.
 	/// </summary>
 	public string? LeaseId { get; set; }
 
 	/// <summary>
-	/// Optional SQL statement to apply to the Tags of the Blob.
+	/// A SQL expression that the tags of the blob must satisfy, where the provider supports it.
 	/// </summary>
 	public string? TagConditions { get; set; }
 
