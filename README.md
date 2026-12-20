@@ -19,8 +19,8 @@ var container = storage.UseContainer("invoices");
 await container.CreateIfNotExistsAsync();
 
 var blob = container.WithBlob("2026/1001.txt");
-await blob.UploadContentAsync("Hello, World!", overwrite: false);
-await blob.DownloadFileAsync("c:/temp/1001.txt");
+await blob.UploadContentAsync("Hello, World!", overwrite: true);
+await blob.DownloadFileAsync(Path.Combine(Path.GetTempPath(), "1001.txt"));
 
 await foreach (var found in container.ListBlobsAsync("2026/")) {
 	Console.WriteLine($"{found.BlobId}: {found.Size} bytes");
